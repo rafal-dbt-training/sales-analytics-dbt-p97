@@ -1,0 +1,83 @@
+# Manual check used in participant pre-work and for troubleshooting.
+#
+# It proves that GitHub Actions can sign in to the participant's own
+# Snowflake account with GitHub OIDC (no keys, no secrets):
+#   - job ci-identity     -> environment ci         -> CI identity
+#   - job deploy-identity -> environment production -> deployment identity
+#
+# It only signs in and reports who it is. It creates and changes nothing.
+#
+# The organiser seeds this file into every participant repository.
+# It never runs on its own: start it from Actions -> Run workflow.
+name: prework-identity-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      snowflake_account:
+        description: "Your Snowflake account identifier (ORGNAME-ACCOUNTNAME). Leave empty to use the repository variable."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  ci-identity:
+    name: ci-identity
+    runs-on: ubuntu-latest
+    environment: ci
+    timeout-minutes: 10
+
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ inputs.snowflake_account || vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_ROLE: TRAINING_CI_ROLE_${{ vars.PARTICIPANT_ID }}
+      SNOWFLAKE_WAREHOUSE: TRAINING_WH
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Snowflake CLI and sign in with GitHub OIDC
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: "3.28.0"
+          use-oidc: true
+
+      - name: Test connection
+        run: snow connection test -x
+
+      - name: Who am I
+        run: snow sql -x -q "SELECT CURRENT_USER() AS SIGNED_IN_USER, CURRENT_ROLE() AS ACTIVE_ROLE, CURRENT_WAREHOUSE() AS ACTIVE_WAREHOUSE"
+
+  deploy-identity:
+    name: deploy-identity
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ inputs.snowflake_account || vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_ROLE: TRAINING_DEPLOY_ROLE_${{ vars.PARTICIPANT_ID }}
+      SNOWFLAKE_WAREHOUSE: TRAINING_WH
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Snowflake CLI and sign in with GitHub OIDC
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: "3.28.0"
+          use-oidc: true
+
+      - name: Test connection
+        run: snow connection test -x
+
+      - name: Who am I
+        run: snow sql -x -q "SELECT CURRENT_USER() AS SIGNED_IN_USER, CURRENT_ROLE() AS ACTIVE_ROLE, CURRENT_WAREHOUSE() AS ACTIVE_WAREHOUSE"
