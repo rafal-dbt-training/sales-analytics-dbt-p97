@@ -1,0 +1,101 @@
+name: dbt deploy PROD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# Serialize PROD releases per participant repository.
+# Keep all pending approved releases; never cancel an active one.
+concurrency:
+  group: dbt-deploy-prod-${{ github.repository }}
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  deploy-prod:
+    name: dbt-deploy-prod
+    runs-on: ubuntu-latest
+
+    # Manual dispatch must also select the approved main branch.
+    if: github.ref == 'refs/heads/main'
+    environment: production
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      # GitHub OIDC sign-in as the deployment identity, which trusts
+      # only environment "production". No keys, no secrets and no
+      # SNOWFLAKE_USER.
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+
+      # Participant assignment comes from a repository variable.
+      SNOWFLAKE_ROLE: TRAINING_DEPLOY_ROLE_${{ vars.PARTICIPANT_ID }}
+      SNOWFLAKE_WAREHOUSE: TRAINING_WH
+      SNOWFLAKE_DATABASE: TRAINING_DB
+      SNOWFLAKE_SCHEMA: PROD_${{ vars.PARTICIPANT_ID }}
+      PARTICIPANT_ID: ${{ vars.PARTICIPANT_ID }}
+
+    steps:
+      - name: Check out approved revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Snowflake CLI
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: "3.28.0"
+          use-oidc: true
+
+      # Reject a stale queued commit before it changes live.
+      - name: Validate assignment and current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PARTICIPANT_ID"
+          test "$SNOWFLAKE_SCHEMA" = "PROD_${PARTICIPANT_ID}"
+          test "$SNOWFLAKE_ROLE" = "TRAINING_DEPLOY_ROLE_${PARTICIPANT_ID}"
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
+          test "$GITHUB_SHA" = "$current"
+
+      - name: Test production connection
+        run: snow connection test -x
+
+      - name: Deploy native DBT PROJECT
+        run: |
+          snow dbt deploy TRAINING_DB.PROD_${PARTICIPANT_ID}.SALES_ANALYTICS --source . --default-target prod --dbt-version 1.12.3 -x
+
+      - name: Build and test production models
+        run: |
+          snow dbt execute -x TRAINING_DB.PROD_${PARTICIPANT_ID}.SALES_ANALYTICS build --target prod
+
+      # The sign-in step stores a short-lived GitHub OIDC token (five
+      # minutes in GitHub's documented example). Sign in again before
+      # the last Snowflake steps.
+      - name: Refresh Snowflake sign-in
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: "3.28.0"
+          use-oidc: true
+
+      - name: Verify four-test release gate
+        run: |
+          bash ci/verify_release_gate.sh TRAINING_DB.PROD_${PARTICIPANT_ID}.SALES_ANALYTICS prod
+
+      - name: Assert published regional KPI
+        run: snow sql -x -f ci/assert_kpi.sql
+
+      - name: Record accepted revision
+        run: |
+          echo "Accepted main SHA: ${GITHUB_SHA}"
+          echo "Accepted DBT PROJECT: TRAINING_DB.PROD_${PARTICIPANT_ID}.SALES_ANALYTICS"

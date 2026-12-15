@@ -17,3 +17,11 @@ sales_analytics:
       schema: CI_P97
       warehouse: TRAINING_WH
       role: TRAINING_CI_ROLE_P97
+    prod:
+      type: snowflake
+      account: not_needed
+      user: not_needed
+      database: TRAINING_DB
+      schema: PROD_P97
+      warehouse: TRAINING_WH
+      role: TRAINING_DEPLOY_ROLE_P97
