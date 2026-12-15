@@ -9,3 +9,11 @@ sales_analytics:
       schema: DEV_P97
       warehouse: TRAINING_WH
       role: TRAINING_DEV_ROLE_P97
+    ci:
+      type: snowflake
+      account: not_needed
+      user: not_needed
+      database: TRAINING_DB
+      schema: CI_P97
+      warehouse: TRAINING_WH
+      role: TRAINING_CI_ROLE_P97
