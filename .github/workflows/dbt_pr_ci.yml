@@ -1,0 +1,90 @@
+name: dbt PR CI
+
+on:
+  pull_request:
+    branches: [main]
+
+# One active workflow per participant repository.
+# New pending runs can replace earlier pending runs.
+concurrency:
+  group: dbt-ci-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: dbt-ci
+    runs-on: ubuntu-latest
+    environment: ci
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 15
+
+    env:
+      # GitHub OIDC sign-in: no keys, no secrets and no SNOWFLAKE_USER.
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_ROLE: TRAINING_CI_ROLE_${{ vars.PARTICIPANT_ID }}
+      SNOWFLAKE_WAREHOUSE: TRAINING_WH
+      SNOWFLAKE_DATABASE: TRAINING_DB
+      SNOWFLAKE_SCHEMA: CI_${{ vars.PARTICIPANT_ID }}
+      PARTICIPANT_ID: ${{ vars.PARTICIPANT_ID }}
+
+    steps:
+      - name: Checkout proposed PR merge result
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Snowflake CLI
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: "3.28.0"
+          use-oidc: true
+
+      - name: Verify CI routing and revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PARTICIPANT_ID"
+          test "$SNOWFLAKE_SCHEMA" = "CI_${PARTICIPANT_ID}"
+          test "$SNOWFLAKE_ROLE" = "TRAINING_CI_ROLE_${PARTICIPANT_ID}"
+          echo "PR head SHA: ${{ github.event.pull_request.head.sha }}"
+          echo "Tested merge SHA: $GITHUB_SHA"
+
+      - name: Test Snowflake connection
+        run: |
+          set -euo pipefail
+          snow connection test -x
+
+      - name: Deploy CI dbt project
+        run: |
+          set -euo pipefail
+          snow dbt deploy "TRAINING_DB.CI_${PARTICIPANT_ID}.SALES_ANALYTICS_CI" \
+            --source . --default-target ci --dbt-version 1.12.3 -x
+
+      - name: Build and test CI
+        run: |
+          set -euo pipefail
+          snow dbt execute -x \
+            "TRAINING_DB.CI_${PARTICIPANT_ID}.SALES_ANALYTICS_CI" \
+            build --target ci
+
+      # The sign-in step stores a short-lived GitHub OIDC token (five
+      # minutes in GitHub's documented example). Sign in again before
+      # the last Snowflake steps.
+      - name: Refresh Snowflake sign-in
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: "3.28.0"
+          use-oidc: true
+
+      - name: Verify named release gate
+        run: |
+          set -euo pipefail
+          bash ci/verify_release_gate.sh \
+            "TRAINING_DB.CI_${PARTICIPANT_ID}.SALES_ANALYTICS_CI" ci
+
+      - name: Assert sales KPI
+        run: |
+          set -euo pipefail
+          snow sql -x -f ci/assert_kpi.sql
