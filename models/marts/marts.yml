@@ -49,3 +49,29 @@ models:
         description: "Sum of order_amount for validated orders in the region, represented as NUMBER(18,2)."
         data_tests:
           - non_negative
+
+  - name: mart_monthly_revenue_by_region
+    description: >-
+      One row per calendar month and customer region with the count and revenue of valid orders from fct_order.
+    columns:
+      - name: order_month
+        description: >-
+          First calendar day of the month containing the order date.
+        data_tests:
+          - not_null
+      - name: region
+        description: >-
+          Customer reporting region already assigned to the order in fct_order.
+        data_tests:
+          - not_null
+      - name: order_count
+        description: >-
+          Number of valid orders placed in this month and region.
+        data_tests:
+          - not_null
+      - name: total_revenue
+        description: >-
+          Sum of valid order amounts for the month and region, rounded to two decimal places.
+        data_tests:
+          - not_null
+          - non_negative
