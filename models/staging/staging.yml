@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: stg_customers
+    columns:
+      - name: customer_id
+        data_tests:
+          - not_null
+          - unique
+
+  - name: stg_orders
+    description: "Staging view with one row per recorded source order. Standardizes types and order status while preserving all seven orders, including cancelled events, unknown customer references and negative amounts. Reporting eligibility is applied downstream rather than in staging."
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - unique
+
+      - name: customer_id
+        data_tests:
+          - not_null
+
+      - name: order_amount
+        data_tests:
+          - not_null
+
+      - name: order_status
+        description: "Operational status normalized using UPPER(TRIM(status)) from the RAW source. COMPLETE and CANCELLED events remain present in this staging view."
+
+      # M4 B4

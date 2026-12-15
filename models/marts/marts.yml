@@ -1,0 +1,51 @@
+version: 2
+
+models:
+  - name: dim_customer
+    columns:
+      - name: customer_id
+        data_tests:
+          - not_null
+          - unique
+
+  - name: fct_order
+    description: |
+      One row per completed order with a non-negative amount and a matching customer. The regional report counts these orders and sums their amounts by region.
+
+      {{ doc('sales_business_rules') }}
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - unique
+
+      - name: customer_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: "ref('dim_customer')"
+                field: customer_id
+
+      - name: order_amount
+        data_tests:
+          - non_negative
+
+      - name: region
+        description: |
+          Reporting region of the matched customer, taken from dim_customer after stg_customers trims the source value and converts it to uppercase.
+
+  - name: mart_revenue_by_region
+    description: |
+      Regional revenue mart containing one row per customer reporting region. Aggregates validated order counts and revenue directly from fct_order without another customer join. Supplies regional sales reporting.
+
+      {{ doc('sales_business_rules') }}
+    columns:
+      - name: region
+        data_tests:
+          - not_null
+          - unique
+
+      - name: total_revenue
+        description: "Sum of order_amount for validated orders in the region, represented as NUMBER(18,2)."
+        data_tests:
+          - non_negative

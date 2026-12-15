@@ -4,7 +4,47 @@ sources:
   - name: sales_raw
     database: TRAINING_DB
     schema: RAW
-
     tables:
       - name: raw_customers
+        identifier: RAW_CUSTOMERS
+        columns:
+          - name: customer_id
+            data_tests:
+              - not_null
+              - unique
+
       - name: raw_orders
+        identifier: RAW_ORDERS
+        columns:
+          - name: order_id
+            data_tests:
+              - not_null
+              - unique
+
+          - name: customer_id
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: "source('sales_raw', 'raw_customers')"
+                    field: customer_id
+                  config:
+                    severity: warn
+
+          - name: order_date
+            data_tests:
+              - not_null
+
+          - name: status
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['COMPLETE', 'CANCELLED']
+
+          - name: order_amount
+            data_tests:
+              - not_null
+              - non_negative:
+                  config:
+                    where: "status = 'COMPLETE'"
+                    severity: warn
